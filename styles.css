@@ -339,6 +339,7 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .toolbar input[type="search"] { min-width: 240px; }
 
 .muted { color: var(--muted); }
+.text-danger { color: #ffb3b5; }
 .small { font-size: 12px; }
 .mono { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; direction: ltr; unicode-bidi: embed; }
 .center { text-align: center; }
