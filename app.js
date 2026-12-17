@@ -49,6 +49,14 @@ function dt(iso) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+function codeExpiryCell(c) {
+  if (!c.expires_at) return '<span class="muted">بدون انتهاء</span>';
+  const d = new Date(c.expires_at);
+  if (isNaN(d)) return '—';
+  const expired = d.getTime() < Date.now();
+  return `<span class="${expired ? 'text-danger' : ''}">${dateOnly(c.expires_at)}${expired ? ' (منتهي)' : ''}</span>`;
+}
+
 function dateOnly(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -731,7 +739,8 @@ VIEWS.codes = async (el) => {
         <div class="field"><label>الخطة</label><select id="g-plan"></select></div>
         <div class="grid cols-2" style="gap:10px">
           <div class="field"><label>عدد الأكواد (١ – ٥٠٠)</label><input id="g-count" type="number" min="1" max="500" value="10" /></div>
-          <div class="field"><label>صلاحية الكود (اختياري)</label><input id="g-expiry" type="date" /></div>
+          <div class="field"><label>صلاحية الكود (اختياري)</label><input id="g-expiry" type="date" />
+            <div class="small muted" style="margin-top:4px">اتركها فاضية لو الكود من غير تاريخ انتهاء</div></div>
         </div>
         <div class="field"><label>اسم الدفعة</label><input id="g-label" placeholder="مثال: دفعة ديسمبر" /></div>
         <button class="btn btn-primary" id="g-go" style="width:100%">توليد</button>
@@ -772,13 +781,14 @@ VIEWS.codes = async (el) => {
         <button class="btn" id="c-filter">تصفية</button>
       </div>
       ${codes.data.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>الكود</th><th>المنتج</th><th>الخطة</th><th>الحالة</th><th>العميل</th><th>الاستخدام</th><th>الدفعة</th><th></th></tr></thead>
+        <thead><tr><th>الكود</th><th>المنتج</th><th>الخطة</th><th>الحالة</th><th>تاريخ الانتهاء</th><th>العميل</th><th>الاستخدام</th><th>الدفعة</th><th></th></tr></thead>
         <tbody>${codes.data.map((c) => `
           <tr>
             <td class="mono" style="direction:ltr;text-align:left">${esc(c.code_display)}</td>
             <td class="small">${esc(c.product_name || '—')}</td>
             <td class="small muted">${esc(c.plan_name || '—')}</td>
             <td>${badge(c.status)}</td>
+            <td class="small nowrap">${codeExpiryCell(c)}</td>
             <td class="small">${esc(c.customer_name || '—')}</td>
             <td class="small muted nowrap">${c.used_at ? dt(c.used_at) : '—'}</td>
             <td class="small muted">${esc(c.batch_label || '—')}</td>
@@ -792,13 +802,27 @@ VIEWS.codes = async (el) => {
   const planSel = $('#g-plan', el);
   const fillPlans = () => {
     const list = plansFor(prodSel.value);
-    planSel.innerHTML = list.map((p) => `<option value="${esc(p.id)}">${esc(p.name_ar)}${p.duration_days ? ` (${p.duration_days} يوم)` : ''}</option>`).join('');
+    planSel.innerHTML = '<option value="">— اختر الخطة —</option>' + list.map((p) => `<option value="${esc(p.id)}">${esc(p.name_ar)}${p.duration_days ? ` (${p.duration_days} يوم)` : ''}</option>`).join('');
+    const monthly = list.find((p) => p.code === 'monthly');
+    planSel.value = monthly ? monthly.id : '';
   };
   fillPlans();
   prodSel.onchange = fillPlans;
 
   $('#g-go', el).onclick = async () => {
     const btn = $('#g-go', el);
+    if (!planSel.value) { toast('اختر الخطة الأول', 'bad'); planSel.focus(); return; }
+    const expiryInput = $('#g-expiry', el).value;
+    if (expiryInput) {
+      const chosen = new Date(expiryInput + 'T23:59:59');
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (isNaN(chosen) || chosen < today) {
+        toast('تاريخ الصلاحية لازم يكون النهاردة أو بعده', 'bad');
+        $('#g-expiry', el).focus();
+        return;
+      }
+    }
     btn.disabled = true;
     try {
       const res = await callAdmin('codes.generate', {
@@ -806,7 +830,7 @@ VIEWS.codes = async (el) => {
         plan_id: planSel.value,
         count: Number($('#g-count', el).value) || 1,
         batch_label: $('#g-label', el).value.trim() || undefined,
-        expires_at: $('#g-expiry', el).value ? new Date($('#g-expiry', el).value + 'T23:59:59').toISOString() : undefined,
+        expires_at: expiryInput ? new Date(expiryInput + 'T23:59:59').toISOString() : undefined,
       });
       showGeneratedCodes(res.data);
       toast(`تم توليد ${res.data.created} كودًا`, 'ok');
