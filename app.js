@@ -230,16 +230,25 @@ const TITLES = {
 
 const VIEWS = {};
 
+// رقم تسلسلي لكل عرض: يمنع عرضًا قديمًا (لسه بيحمّل) إنه يكتب فوق عرض أحدث اختاره المستخدم
+let renderSeq = 0;
+
 async function render() {
+  const seq = ++renderSeq;
   const view = $('#view');
   $('#view-title').textContent = TITLES[S.view] || '';
   $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.nav === S.view));
   view.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  const holder = document.createElement('div');
   try {
     const fn = VIEWS[S.view];
     if (!fn) throw new Error('view not found');
-    await fn(view);
+    await fn(holder);
+    if (seq !== renderSeq) return; // المستخدم اختار تبويبًا آخر — اتجاهل النتيجة القديمة
+    view.innerHTML = '';
+    while (holder.firstChild) view.appendChild(holder.firstChild);
   } catch (e) {
+    if (seq !== renderSeq) return;
     failToast(e);
     view.innerHTML = `<div class="empty">تعذّر تحميل الصفحة: ${esc(e.message)}</div>`;
   }
