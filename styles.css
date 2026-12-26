@@ -382,7 +382,19 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .modal-foot { display: flex; gap: 10px; justify-content: flex-start; padding: 14px 20px 20px; }
 
 /* ---------------- التنبيهات العائمة ---------------- */
-.toasts { position: fixed; inset-block-end: 20px; inset-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 90; }
+.toasts {
+  /* فوق الشاشة: شريط أدوات كروم في الموبايل يغطي أسفل الشاشة، فالتنبيه تحت لا يُرى */
+  position: fixed;
+  inset-block-start: calc(env(safe-area-inset-top, 0px) + 12px);
+  inset-block-end: auto;
+  inset-inline: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 120;
+  pointer-events: none;
+}
 .toast {
   background: var(--navy-800);
   border: 1px solid var(--line);
@@ -391,12 +403,41 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
   border-radius: 10px;
   box-shadow: var(--shadow);
   font-size: 13.5px;
+  width: 100%;
   max-width: 380px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
   animation: slideIn 0.18s ease-out;
 }
 .toast.err { border-inline-start-color: var(--danger); }
 .toast.ok { border-inline-start-color: var(--ok); }
-@keyframes slideIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slideIn { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* شريط انتهاء الجلسة — ثابت فوق كل شيء حتى لا تختفي الرسالة مع التنبيه العائم */
+.session-banner {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+  background: #9c2226;
+  color: #fff;
+  border-block-end: 1px solid var(--danger);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.session-banner .btn { flex: 0 0 auto; }
+body.has-session-banner .toasts { inset-block-start: calc(env(safe-area-inset-top, 0px) + 78px); }
+
+/* لوحة النتيجة تُمرَّر إلى أعلى الشاشة بعد التوليد — نترك مسافة للهيدر الثابت */
+#g-result { scroll-margin-block-start: 96px; }
 
 /* ---------------- المخطط ---------------- */
 .bars { display: flex; align-items: flex-end; gap: 6px; height: 130px; padding-top: 10px; }

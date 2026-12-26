@@ -96,6 +96,30 @@ function failToast(e) {
   toast(e instanceof ApiError ? e.message : 'حدث خطأ غير متوقع', 'err');
 }
 
+/* رسالة ثابتة لانتهاء الجلسة — التنبيه العائم كان يختفي ويترك المستخدم أمام نموذج ميت */
+let sessionBannerShown = false;
+
+function clearSessionBanner() {
+  sessionBannerShown = false;
+  document.body.classList.remove('has-session-banner');
+  const old = $('#session-banner');
+  if (old) old.remove();
+}
+
+function showSessionBanner() {
+  if (sessionBannerShown) return;
+  sessionBannerShown = true;
+  toast('انتهت الجلسة — سجّل الدخول من جديد', 'err');
+  const bar = document.createElement('div');
+  bar.id = 'session-banner';
+  bar.className = 'session-banner';
+  bar.setAttribute('role', 'alert');
+  bar.innerHTML = '<span>انتهت الجلسة — سجّل الدخول من جديد</span><button type="button" class="btn btn-sm btn-primary" id="session-banner-btn">تسجيل الدخول</button>';
+  document.body.appendChild(bar);
+  document.body.classList.add('has-session-banner');
+  $('#session-banner-btn').onclick = () => { clearSessionBanner(); logout(); };
+}
+
 /* ---------------------------- الجلسة ---------------------------- */
 
 function saveSession(sess) {
@@ -162,6 +186,7 @@ async function refreshSession() {
 }
 
 function logout() {
+  clearSessionBanner();
   saveSession(null);
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
@@ -170,9 +195,9 @@ function logout() {
 /* ---------------------------- الاتصال ---------------------------- */
 
 async function callAdmin(action, params = {}, retry = true) {
-  if (!S.session) throw new ApiError('غير مسجل الدخول', 'no_session', 401);
+  if (!S.session) { showSessionBanner(); throw new ApiError('غير مسجل الدخول', 'no_session', 401); }
   if (S.session.expires_at && Date.now() > S.session.expires_at - 60000 && retry) {
-    await refreshSession();
+    try { await refreshSession(); } catch (e) { showSessionBanner(); throw e; }
   }
   const res = await fetch(`${FN()}/admin`, {
     method: 'POST',
@@ -184,9 +209,14 @@ async function callAdmin(action, params = {}, retry = true) {
     body: JSON.stringify({ action, ...params }),
   });
 
-  if (res.status === 401 && retry) {
-    await refreshSession();
-    return callAdmin(action, params, false);
+  if (res.status === 401) {
+    if (retry) {
+      try { await refreshSession(); }
+      catch (e) { showSessionBanner(); throw new ApiError('انتهت الجلسة — سجّل الدخول من جديد', 'session_expired', 401); }
+      return callAdmin(action, params, false);
+    }
+    showSessionBanner();
+    throw new ApiError('انتهت الجلسة — سجّل الدخول من جديد', 'session_expired', 401);
   }
 
   const body = await res.json().catch(() => ({ ok: false, message: 'رد غير صالح من الخادم' }));
@@ -747,7 +777,7 @@ VIEWS.codes = async (el) => {
         </div>
         <div class="field"><label>الخطة</label><select id="g-plan"></select></div>
         <div class="grid cols-2" style="gap:10px">
-          <div class="field"><label>عدد الأكواد (١ – ٥٠٠)</label><input id="g-count" type="number" min="1" max="500" value="10" /></div>
+          <div class="field"><label>عدد الأكواد (١ – ٥٠٠)</label><input id="g-count" type="number" min="1" max="500" value="1" /></div>
           <div class="field"><label>صلاحية الكود (اختياري)</label><input id="g-expiry" type="date" />
             <div class="small muted" style="margin-top:4px">اتركها فاضية لو الكود من غير تاريخ انتهاء</div></div>
         </div>
@@ -764,20 +794,7 @@ VIEWS.codes = async (el) => {
 
     <div class="card" style="margin-bottom:18px">
       <h3>الدفعات</h3>
-      ${batches.data.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>الدفعة</th><th>المنتج</th><th>الخطة</th><th>الإجمالي</th><th>متاح</th><th>مستخدم</th><th>ملغي</th><th>التاريخ</th><th></th></tr></thead>
-        <tbody>${batches.data.map((b) => `
-          <tr>
-            <td>${esc(b.batch_label || '—')}</td>
-            <td>${esc(b.product_name || '—')}</td>
-            <td class="small">${esc(b.plan_name || '—')}</td>
-            <td>${esc(b.total)}</td>
-            <td><span class="badge ok">${esc(b.available ?? 0)}</span></td>
-            <td><span class="badge muted">${esc(b.used ?? 0)}</span></td>
-            <td>${esc(b.void ?? 0)}</td>
-            <td class="small nowrap">${dateOnly(b.created_at)}</td>
-            <td><button class="btn btn-sm" data-batch="${esc(b.batch_id)}">عرض</button></td>
-          </tr>`).join('')}</tbody></table></div>` : '<div class="empty">لا دفعات</div>'}
+      <div id="batches-list">${batchesListHtml(batches)}</div>
     </div>
 
     <div class="card">
@@ -789,50 +806,62 @@ VIEWS.codes = async (el) => {
         </select>
         <button class="btn" id="c-filter">تصفية</button>
       </div>
-      ${codes.data.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>الكود</th><th>المنتج</th><th>الخطة</th><th>الحالة</th><th>تاريخ الانتهاء</th><th>العميل</th><th>الاستخدام</th><th>الدفعة</th><th></th></tr></thead>
-        <tbody>${codes.data.map((c) => `
-          <tr>
-            <td class="mono" style="direction:ltr;text-align:left">${esc(c.code_display)}</td>
-            <td class="small">${esc(c.product_name || '—')}</td>
-            <td class="small muted">${esc(c.plan_name || '—')}</td>
-            <td>${badge(c.status)}</td>
-            <td class="small nowrap">${codeExpiryCell(c)}</td>
-            <td class="small">${esc(c.customer_name || '—')}</td>
-            <td class="small muted nowrap">${c.used_at ? dt(c.used_at) : '—'}</td>
-            <td class="small muted">${esc(c.batch_label || '—')}</td>
-            <td>${c.status === 'available' || c.status === 'reserved' ? `<button class="btn btn-sm btn-danger" data-void="${esc(c.id)}">إلغاء</button>` : ''}</td>
-          </tr>`).join('')}</tbody></table></div>` : '<div class="empty">لا أكواد</div>'}
-      <div class="small muted" style="margin-top:10px">إجمالي: ${esc(codes.total ?? codes.data.length)}</div>
+      <div id="codes-list">${codesListHtml(codes)}</div>
     </div>
   `;
 
   const prodSel = $('#g-product', el);
   const planSel = $('#g-plan', el);
+  const goBtn = $('#g-go', el);
+  const syncGo = () => { goBtn.disabled = !planSel.value; };
+
   const fillPlans = () => {
     const list = plansFor(prodSel.value);
     planSel.innerHTML = '<option value="">— اختر الخطة —</option>' + list.map((p) => `<option value="${esc(p.id)}">${esc(p.name_ar)}${p.duration_days ? ` (${p.duration_days} يوم)` : ''}</option>`).join('');
-    const monthly = list.find((p) => p.code === 'monthly');
-    planSel.value = monthly ? monthly.id : '';
+    // الافتراضي: الخطة السنوية المفعّلة إن وُجدت، وإلا تبقى «اختر الخطة» والزر معطّل
+    const yearly = list.find((p) => p.code === 'yearly' && p.is_active !== false);
+    planSel.value = yearly ? yearly.id : '';
+    syncGo();
   };
   fillPlans();
   prodSel.onchange = fillPlans;
+  planSel.onchange = syncGo;
 
-  $('#g-go', el).onclick = async () => {
-    const btn = $('#g-go', el);
-    if (!planSel.value) { toast('اختر الخطة الأول', 'bad'); planSel.focus(); return; }
+  const bindBatchButtons = () => $$('[data-batch]', el).forEach((b) => b.onclick = () => { S._codeBatch = b.dataset.batch; showBatch(b.dataset.batch); });
+  const bindVoidButtons = () => $$('[data-void]', el).forEach((b) => b.onclick = async () => {
+    if (!confirm('إلغاء هذا الكود؟')) return;
+    try { await callAdmin('codes.void', { id: b.dataset.void, reason: 'إلغاء من اللوحة' }); toast('تم الإلغاء', 'ok'); render(); }
+    catch (e) { failToast(e); }
+  });
+  bindBatchButtons();
+  bindVoidButtons();
+
+  // بعد التوليد: نحدّث جدولي الدفعات والأكواد بدل ما يفضلوا على بيانات قديمة
+  const refreshLists = async () => {
+    const [b, c] = await Promise.all([
+      callAdmin('codes.batches'),
+      callAdmin('codes.list', { status: S._codeStatus || '', limit: 100 }),
+    ]);
+    const bl = $('#batches-list', el);
+    if (bl) { bl.innerHTML = batchesListHtml(b); bindBatchButtons(); }
+    const cl = $('#codes-list', el);
+    if (cl) { cl.innerHTML = codesListHtml(c); bindVoidButtons(); }
+  };
+
+  goBtn.onclick = async () => {
+    if (!planSel.value) { toast('اختر الخطة الأول', 'err'); planSel.focus(); return; }
     const expiryInput = $('#g-expiry', el).value;
     if (expiryInput) {
       const chosen = new Date(expiryInput + 'T23:59:59');
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       if (isNaN(chosen) || chosen < today) {
-        toast('تاريخ الصلاحية لازم يكون النهاردة أو بعده', 'bad');
+        toast('تاريخ الصلاحية لازم يكون النهاردة أو بعده', 'err');
         $('#g-expiry', el).focus();
         return;
       }
     }
-    btn.disabled = true;
+    goBtn.disabled = true;
     try {
       const res = await callAdmin('codes.generate', {
         product_id: prodSel.value,
@@ -843,18 +872,51 @@ VIEWS.codes = async (el) => {
       });
       showGeneratedCodes(res.data);
       toast(`تم توليد ${res.data.created} كودًا`, 'ok');
+      $('#g-result', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      try { await refreshLists(); } catch (e) { failToast(e); }
     } catch (e) { failToast(e); }
-    finally { btn.disabled = false; }
+    finally { syncGo(); }
   };
 
   $('#c-filter', el).onclick = () => { S._codeStatus = $('#c-status', el).value; render(); };
-  $$('[data-batch]', el).forEach((b) => b.onclick = () => { S._codeBatch = b.dataset.batch; showBatch(b.dataset.batch); });
-  $$('[data-void]', el).forEach((b) => b.onclick = async () => {
-    if (!confirm('إلغاء هذا الكود؟')) return;
-    try { await callAdmin('codes.void', { id: b.dataset.void, reason: 'إلغاء من اللوحة' }); toast('تم الإلغاء', 'ok'); render(); }
-    catch (e) { failToast(e); }
-  });
 };
+
+function batchesListHtml(batches) {
+  if (!batches.data.length) return '<div class="empty">لا دفعات</div>';
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>الدفعة</th><th>المنتج</th><th>الخطة</th><th>الإجمالي</th><th>متاح</th><th>مستخدم</th><th>ملغي</th><th>التاريخ</th><th></th></tr></thead>
+    <tbody>${batches.data.map((b) => `
+      <tr>
+        <td>${esc(b.batch_label || '—')}</td>
+        <td>${esc(b.product_name || '—')}</td>
+        <td class="small">${esc(b.plan_name || '—')}</td>
+        <td>${esc(b.total)}</td>
+        <td><span class="badge ok">${esc(b.available ?? 0)}</span></td>
+        <td><span class="badge muted">${esc(b.used ?? 0)}</span></td>
+        <td>${esc(b.void ?? 0)}</td>
+        <td class="small nowrap">${dateOnly(b.created_at)}</td>
+        <td><button class="btn btn-sm" data-batch="${esc(b.batch_id)}">عرض</button></td>
+      </tr>`).join('')}</tbody></table></div>`;
+}
+
+function codesListHtml(codes) {
+  if (!codes.data.length) return '<div class="empty">لا أكواد</div>';
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>الكود</th><th>المنتج</th><th>الخطة</th><th>الحالة</th><th>تاريخ الانتهاء</th><th>العميل</th><th>الاستخدام</th><th>الدفعة</th><th></th></tr></thead>
+    <tbody>${codes.data.map((c) => `
+      <tr>
+        <td class="mono" style="direction:ltr;text-align:left">${esc(c.code_display)}</td>
+        <td class="small">${esc(c.product_name || '—')}</td>
+        <td class="small muted">${esc(c.plan_name || '—')}</td>
+        <td>${badge(c.status)}</td>
+        <td class="small nowrap">${codeExpiryCell(c)}</td>
+        <td class="small">${esc(c.customer_name || '—')}</td>
+        <td class="small muted nowrap">${c.used_at ? dt(c.used_at) : '—'}</td>
+        <td class="small muted">${esc(c.batch_label || '—')}</td>
+        <td>${c.status === 'available' || c.status === 'reserved' ? `<button class="btn btn-sm btn-danger" data-void="${esc(c.id)}">إلغاء</button>` : ''}</td>
+      </tr>`).join('')}</tbody></table></div>
+    <div class="small muted" style="margin-top:10px">إجمالي: ${esc(codes.total ?? codes.data.length)}</div>`;
+}
 
 function showGeneratedCodes(d) {
   const box = $('#g-result');
@@ -1309,6 +1371,7 @@ function settingRow(key, label, value) {
    التشغيل
    ============================================================ */
 function showApp() {
+  clearSessionBanner();
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#owner-email').textContent = S.session?.email || '';
