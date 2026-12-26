@@ -1267,7 +1267,7 @@ VIEWS.notifications = async (el) => {
    ============================================================ */
 VIEWS.audit = async (el) => {
   const action = S._auditAction || '';
-  const res = await callAdmin('audit.list', { action, limit: 150 });
+  const res = await callAdmin('audit.list', action ? { action, limit: 150 } : { limit: 150 });
   el.innerHTML = `
     <div class="toolbar">
       <input type="search" id="a-action" placeholder="تصفية باسم العملية (مثال: license_activated)" value="${esc(action)}" />
