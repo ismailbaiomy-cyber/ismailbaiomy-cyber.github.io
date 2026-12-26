@@ -29,8 +29,14 @@ class ApiError extends Error {
 
 /* ---------------------------- أدوات ---------------------------- */
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+// عناصر الصفحة تُنقل من الحاوية إلى #view بعد الرسم، فالحاوية تبقى فاضية.
+// لذلك لو مفيش نتيجة داخل الجذر نبحث في الصفحة كلها — من غير ده أزرار الشاشة (توليد، تصفية، حفظ)
+// كانت بترمي خطأ لأن $('...', el) يرجّع null بعد النقل.
+const $ = (sel, root) => (root && root.querySelector(sel)) || document.querySelector(sel);
+const $$ = (sel, root) => {
+  const list = root ? root.querySelectorAll(sel) : null;
+  return Array.from(list && list.length ? list : document.querySelectorAll(sel));
+};
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
