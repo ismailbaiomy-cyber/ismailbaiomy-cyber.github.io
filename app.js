@@ -1266,18 +1266,21 @@ VIEWS.notifications = async (el) => {
    سجل العمليات
    ============================================================ */
 VIEWS.audit = async (el) => {
-  const action = S._auditAction || '';
-  const res = await callAdmin('audit.list', action ? { action, limit: 150 } : { limit: 150 });
+  // التصفية هنا في الصفحة على السطور المحمّلة — لا تُرسل للخادم
+  const q = (S._auditAction || '').trim().toLowerCase();
+  const res = await callAdmin('audit.list', { limit: 150 });
+  const all = res.data || [];
+  const rows = q ? all.filter((a) => String(a.action || '').toLowerCase().includes(q)) : all;
   el.innerHTML = `
     <div class="toolbar">
-      <input type="search" id="a-action" placeholder="تصفية باسم العملية (مثال: license_activated)" value="${esc(action)}" />
+      <input type="search" id="a-action" placeholder="تصفية باسم العملية (مثال: license_activated)" value="${esc(S._auditAction || '')}" />
       <button class="btn" id="a-filter">تصفية</button>
     </div>
     <div class="card">
       <div class="table-wrap"><table>
         <thead><tr><th>الوقت</th><th>العملية</th><th>الكيان</th><th>الفاعل</th><th>الخطورة</th><th>IP</th></tr></thead>
         <tbody>
-          ${(res.data || []).map((a) => `
+          ${rows.map((a) => `
             <tr>
               <td class="small nowrap">${dt(a.created_at)}</td>
               <td class="small mono" style="direction:ltr;text-align:left">${esc(a.action)}</td>
@@ -1288,9 +1291,10 @@ VIEWS.audit = async (el) => {
             </tr>`).join('') || '<tr><td colspan="6"><div class="empty">لا سجلات</div></td></tr>'}
         </tbody>
       </table></div>
-      <div class="small muted" style="margin-top:10px">إجمالي: ${esc(res.total ?? 0)}</div>
+      <div class="small muted" style="margin-top:10px">إجمالي: ${esc(rows.length)}${q ? ` (من ${esc(all.length)})` : ''}</div>
     </div>
   `;
+  // تفريغ الخانة يرجّع كل السطور
   $('#a-filter', el).onclick = () => { S._auditAction = $('#a-action', el).value.trim(); render(); };
 };
 
